@@ -1,0 +1,7 @@
+Category,Model,Image ROC-AUC (%),Pixel ROC-AUC (%),PRO AUC (%),Oracle F1,Oracle Tau,Unsupervised Tau (99.5%),Unsupervised F1,Fit Time (s),Latency (ms)
+metal_nut,ResNet-50 (CNN),99.85,98.66,89.53,0.989,15.2434,12.5827,0.894,785.3,53.7
+metal_nut,Swin-T (Transformer),98.97,98.69,90.22,0.973,11.5559,8.921,0.894,773.0,50.1
+tile,ResNet-50 (CNN),100.0,95.44,77.78,1.0,14.4443,10.2817,0.836,863.5,126.3
+tile,Swin-T (Transformer),99.93,96.33,82.95,0.994,14.279,7.0848,0.84,843.0,60.5
+transistor,ResNet-50 (CNN),99.25,97.57,93.61,0.951,14.8109,12.2977,0.593,726.8,131.2
+transistor,Swin-T (Transformer),92.96,97.44,85.98,0.841,13.2609,9.1077,0.571,711.7,77.5

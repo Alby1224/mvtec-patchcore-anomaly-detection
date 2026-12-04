@@ -1,0 +1,4 @@
+Coreset Ratio,Bank Size,VRAM (MB),Fit Time (s),Latency (ms),Image ROC-AUC,Pixel ROC-AUC,PRO AUC
+1%,1724,10.1,90.3,10.0,99.95,98.57,84.5
+5%,8624,50.53,369.9,16.1,99.95,98.68,90.56
+10%,17248,101.06,766.2,23.6,99.85,98.66,89.53
