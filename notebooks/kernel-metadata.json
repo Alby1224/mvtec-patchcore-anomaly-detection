@@ -1,0 +1,17 @@
+{
+  "id": "albertomergoni/mvtec-patchcore-vit-anomaly-detection",
+  "title": "MVTec PatchCore ViT Anomaly Detection",
+  "code_file": "mvtec_industrial_anomaly_detection.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": "true",
+  "enable_gpu": "true",
+  "enable_tpu": "false",
+  "enable_internet": "true",
+  "dataset_sources": [
+    "thtuan/mvtecad-mvtec-anomaly-detection",
+    "ipythonx/mvtec-ad"
+  ],
+  "competition_sources": [],
+  "kernel_sources": []
+}

@@ -1,0 +1,49 @@
+# Secrets & environment files
+.env
+.env.*
+credentials.json
+token.json
+client_secret*.json
+
+# Internal notes, course slides & non-repository artifacts
+GEMINI.md
+directives/
+data/ML_setti/
+deliverables/orale_ML.docx
+execution/core_env.py
+execution/env_check.py
+execution/generate_oral_guide.py
+execution/README.md
+
+# Serialized FP16 Coreset memory banks (distributed via GitHub Releases v1.0.0)
+models/*.pt
+models/*.pth
+models/*.bin
+models/*.onnx
+
+# Archives & partial downloads
+*.zip
+*.tar.gz
+*.kaggle-partial
+
+# Temporary & cache artifacts
+.tmp/
+tmp/
+*.tmp
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.venv/
+venv/
+ENV/
+build/
+dist/
+*.egg-info/
+
+# OS & editor files
+~$*
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

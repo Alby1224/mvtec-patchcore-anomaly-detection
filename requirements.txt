@@ -1,0 +1,16 @@
+# Machine Learning & Deep Learning Core
+torch>=2.2.0
+torchvision>=0.17.0
+scikit-learn>=1.4.0
+scipy>=1.12.0
+pillow>=10.2.0
+tqdm>=4.66.0
+
+# Interactive Dashboard
+streamlit>=1.35.0
+
+# Data Analysis & Visualization
+pandas>=2.2.0
+numpy>=1.26.0
+matplotlib>=3.8.0
+seaborn>=0.13.0
