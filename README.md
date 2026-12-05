@@ -105,14 +105,16 @@ mvtec-patchcore-anomaly-detection/
 ├── execution/                            # Runnable applications & utilities
 │   ├── app_streamlit.py                  # Interactive Quality Inspector & Model Arena dashboard
 │   ├── build_coreset_banks.py            # Rebuilds FP16 Coreset .pt banks locally from train/good
-│   └── download_models.py                # Fetches prebuilt FP16 Coreset banks from GitHub Releases
+│   ├── download_models.py                # Fetches prebuilt FP16 Coreset banks from GitHub Releases
+│   └── verify_fp16_precision.py          # Benchmarks FP32 vs FP16 score and heatmap drift
 ├── notebooks/
 │   ├── mvtec_industrial_anomaly_detection.ipynb  # Self-contained Kaggle GPU notebook
 │   └── kernel-metadata.json              # Kaggle kernel configuration
 ├── deliverables/
 │   └── benchmarks/
 │       ├── benchmark_summary.csv         # Full 3-category benchmark metrics
-│       └── ablation_summary.csv          # Coreset ratio sensitivity table (1%, 5%, 10%)
+│       ├── ablation_summary.csv          # Coreset ratio sensitivity table (1%, 5%, 10%)
+│       └── fp16_precision_verification.csv  # Empirical FP32 vs FP16 precision check table
 ├── data/
 │   ├── industrial_test_gallery/          # Curated test samples & binary masks for UI inspection
 │   ├── sample_images/                    # Lightweight local samples for zero-config fallback
@@ -143,9 +145,9 @@ pip install -r requirements.txt
 ```
 
 ### 2. Prebuilt FP16 Coreset Memory Banks (`models/*.pt`)
-Because the six serialized Coreset banks total ~129 MB (`FP16`, quantized from `FP32` with `<0.01%` score drift), they are distributed via **GitHub Releases (`v1.0.0`)** rather than Git commit history:
+To keep Git history lightweight while preserving full-dataset fidelity, the six serialized Coreset banks are quantized to `float16` (reducing total storage from **257.79 MB** in `float32` to **128.90 MB**, or **107.31 MB** compressed in `coreset_banks_fp16.zip`) and distributed via **GitHub Releases (`v1.0.0`)**:
 
-- **Automatic Download:** Running `Live Neural Inference (CPU)` in the Streamlit dashboard automatically fetches `coreset_banks_fp16.zip` (~107 MB) into `models/` on first use (with a one-click sidebar button as well).
+- **Automatic Download:** Running `Live Neural Inference (CPU)` in the Streamlit dashboard automatically fetches `coreset_banks_fp16.zip` into `models/` on first use (with a one-click sidebar button as well).
 - **Manual CLI Download:**
   ```bash
   python execution/download_models.py
@@ -154,6 +156,24 @@ Because the six serialized Coreset banks total ~129 MB (`FP16`, quantized from `
   ```bash
   python execution/build_coreset_banks.py
   ```
+
+#### Empirical FP32 vs. FP16 Precision Verification
+To verify that halving memory bank precision introduces zero operational degradation, [`verify_fp16_precision.py`](execution/verify_fp16_precision.py) extracts native `FP32` patch descriptors from local nominal training frames, quantizes a duplicate bank to `FP16` (promoted back to `float32` during `cdist`), and evaluates all curated test images across every category and backbone (`deliverables/benchmarks/fp16_precision_verification.csv`):
+
+```bash
+python execution/verify_fp16_precision.py
+```
+
+| Category | Backbone | Test Images | Mean $\|\Delta S\|$ | Max $\|\Delta S\|$ | Mean Rel. Drift | Heatmap MAE | PASS/REJECT Agreement |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`metal_nut`** | ResNet-50 | 10 | `0.000322` | `0.002199` | `0.00138%` | `0.000203` | **100.0%** |
+| **`metal_nut`** | Swin-T | 10 | `0.000343` | `0.001158` | `0.00205%` | `0.000366` | **100.0%** |
+| **`tile`** | ResNet-50 | 10 | `0.000328` | `0.001211` | `0.00147%` | `0.000213` | **100.0%** |
+| **`tile`** | Swin-T | 10 | `0.000490` | `0.001106` | `0.00201%` | `0.000331` | **100.0%** |
+| **`transistor`** | ResNet-50 | 10 | `0.000179` | `0.000566` | `0.00095%` | `0.000205` | **100.0%** |
+| **`transistor`** | Swin-T | 10 | `0.000216` | `0.000425` | `0.00144%` | `0.000330` | **100.0%** |
+
+Across all 60 model-image evaluations, mean score drift remains under `0.0021%` with **100.0% decision agreement**, validating `FP16` serialization for portable distribution.
 
 ### 3. Launch the Interactive Dashboard
 ```bash

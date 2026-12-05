@@ -1,0 +1,7 @@
+Category,Model,Test Samples,Bank Patches,Mean |Delta Score|,Max |Delta Score|,Mean Rel. Drift (%),Heatmap MAE,Decision Agreement (%)
+metal_nut,ResNet-50,10,2352,0.000322,0.002199,0.00138,0.000203,100.0
+metal_nut,Swin-T,10,2352,0.000343,0.001158,0.00205,0.000366,100.0
+tile,ResNet-50,10,2352,0.000328,0.001211,0.00147,0.000213,100.0
+tile,Swin-T,10,2352,0.00049,0.001106,0.00201,0.000331,100.0
+transistor,ResNet-50,10,2352,0.000179,0.000566,0.00095,0.000205,100.0
+transistor,Swin-T,10,2352,0.000216,0.000425,0.00144,0.00033,100.0
