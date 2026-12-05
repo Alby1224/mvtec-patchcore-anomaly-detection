@@ -165,36 +165,45 @@ engine_mode = st.sidebar.radio(
     help="⚡ Calibrated Benchmark usa i parametri ottimali del benchmark Kaggle; 🧠 Live Neural Inference esegue le reti PyTorch in tempo reale calcolando le distanze nearest-neighbor sul memory bank nominale."
 )
 
-# Decision Strategy
-strategy = st.sidebar.radio(
-    "4. Decision Threshold Strategy",
-    options=[
-        "🏭 Unsupervised Industrial (Train 99.5% Quantile)",
-        "🎯 Oracle Geometric F1 (Benchmark Bound)",
-        "⚖️ Bayesian Risk Minimal (Cost FN=10x)",
-        "🎛️ Manual Custom Slider"
-    ],
-    index=0,
-    help="🏭 Unsupervised Industrial: quantile empirico su immagini nominali di training (zero data leakage). 🎯 Oracle F1 e ⚖️ Bayesian: limiti teorici benchmark."
-)
-
 # Strategy Threshold Resolver
 active_ref_model = "Swin-T (Transformer)" if model_choice.startswith("Swin") else "ResNet-50 (CNN)"
 is_live = engine_mode.startswith("🧠")
 
-if strategy.startswith("🏭 Unsupervised Industrial"):
-    default_tau = BENCHMARK_CONFIG[category]["live_threshold"][active_ref_model] if is_live else BENCHMARK_CONFIG[category]["unsupervised_threshold"][active_ref_model]
-    tau = st.sidebar.number_input("Operating Threshold (tau)", value=float(default_tau), format="%.4f", disabled=True)
-elif strategy.startswith("🎯 Oracle Geometric F1"):
-    default_tau = BENCHMARK_CONFIG[category]["live_threshold"][active_ref_model] if is_live else BENCHMARK_CONFIG[category]["f1_threshold"][active_ref_model]
-    tau = st.sidebar.number_input("Operating Threshold (tau)", value=float(default_tau), format="%.4f", disabled=True)
-elif strategy.startswith("⚖️ Bayesian Risk Minimal"):
-    base_bayes = BENCHMARK_CONFIG[category]["bayes_threshold"][active_ref_model]
-    default_tau = (base_bayes * 1.08) if is_live else base_bayes
+# Decision Strategy (active only for Calibrated Benchmark; locked in Live CPU mode)
+if is_live:
+    st.sidebar.radio(
+        "4. Decision Threshold Strategy",
+        options=["🎯 Calibrated Live CPU Threshold (12k-patch Bank)"],
+        index=0,
+        disabled=True,
+        help="In modalità Live CPU i banchi compatti (max 12k patch) producono distanze medie più alte rispetto ai banchi completi Kaggle (17k patch): le strategie di benchmark sono disattivate e viene applicata automaticamente la soglia live calibrata."
+    )
+    default_tau = BENCHMARK_CONFIG[category]["live_threshold"][active_ref_model]
     tau = st.sidebar.number_input("Operating Threshold (tau)", value=float(default_tau), format="%.4f", disabled=True)
 else:
-    default_tau = BENCHMARK_CONFIG[category]["live_threshold"][active_ref_model] if is_live else BENCHMARK_CONFIG[category]["f1_threshold"][active_ref_model]
-    tau = st.sidebar.slider("Manual Threshold (tau)", min_value=5.0, max_value=30.0, value=float(default_tau), step=0.1)
+    strategy = st.sidebar.radio(
+        "4. Decision Threshold Strategy",
+        options=[
+            "🏭 Unsupervised Industrial (Train 99.5% Quantile)",
+            "🎯 Oracle Geometric F1 (Benchmark Bound)",
+            "⚖️ Bayesian Risk Minimal (Cost FN=10x)",
+            "🎛️ Manual Custom Slider"
+        ],
+        index=0,
+        help="🏭 Unsupervised Industrial: quantile empirico su immagini nominali di training (zero data leakage). 🎯 Oracle F1 e ⚖️ Bayesian: limiti teorici benchmark."
+    )
+    if strategy.startswith("🏭 Unsupervised Industrial"):
+        default_tau = BENCHMARK_CONFIG[category]["unsupervised_threshold"][active_ref_model]
+        tau = st.sidebar.number_input("Operating Threshold (tau)", value=float(default_tau), format="%.4f", disabled=True)
+    elif strategy.startswith("🎯 Oracle Geometric F1"):
+        default_tau = BENCHMARK_CONFIG[category]["f1_threshold"][active_ref_model]
+        tau = st.sidebar.number_input("Operating Threshold (tau)", value=float(default_tau), format="%.4f", disabled=True)
+    elif strategy.startswith("⚖️ Bayesian Risk Minimal"):
+        default_tau = BENCHMARK_CONFIG[category]["bayes_threshold"][active_ref_model]
+        tau = st.sidebar.number_input("Operating Threshold (tau)", value=float(default_tau), format="%.4f", disabled=True)
+    else:
+        default_tau = BENCHMARK_CONFIG[category]["f1_threshold"][active_ref_model]
+        tau = st.sidebar.slider("Manual Threshold (tau)", min_value=5.0, max_value=30.0, value=float(default_tau), step=0.1)
 
 if is_live:
     if all_banks_present(PROJECT_ROOT / "models"):

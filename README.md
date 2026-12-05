@@ -36,7 +36,7 @@ High-throughput manufacturing lines produce mostly conforming parts (~98%), whil
 I implemented an unsupervised, **one-class** anomaly detection and pixel-level localization pipeline based on **PatchCore** (Roth et al., 2022), comparing two distinct inductive biases across three orthogonal industrial domains (`metal_nut`, `tile`, `transistor`):
 
 - **ResNet-50 (CNN):** Intermediate feature extraction from raw `layer2` and `layer3` activations (1536-d patch tokens) with independent spatial average pooling (`3x3`, stride 1).
-- **Swin Transformer (Swin-T):** Hierarchical *Shifted-Window Self-Attention* across Stage 2 and Stage 3 (576-d patch tokens—$2.67\times$ more compact than ResNet-50).
+- **Swin Transformer (Swin-T):** Hierarchical *Shifted-Window Self-Attention* across Stage 2 and Stage 3 (576-d patch tokens — **2.67× more compact** than ResNet-50).
 
 Both backbones are paired with **Greedy Minimax Coreset Subsampling** ($\alpha = 0.10$, accelerated via seeded Johnson-Lindenstrauss random projection $d=128$) and **Neighborhood Softmax Reweighting** ($b=9$) to suppress specular false alarms while preserving sub-80ms GPU inference latency.
 
@@ -44,9 +44,9 @@ Both backbones are paired with **Greedy Minimax Coreset Subsampling** ($\alpha =
 
 ## Benchmark Results (Tesla T4 GPU)
 
-All metrics are evaluated on standard MVTec AD splits (`train/good/` only during `fit()`; unseen nominals + flawed parts during evaluation). Thresholding strictly separates the **zero-leakage Unsupervised Industrial Quantile** ($\tau_{0.995}$ on training nominals) from the **Oracle $F_1$ Bound**.
+All metrics are evaluated on standard MVTec AD splits (`train/good/` only during `fit()`; unseen nominals + flawed parts during evaluation). Thresholding strictly separates the **zero-leakage Unsupervised Industrial Quantile** ($\tau_{0.995}$ on training nominals) from the **Oracle F<sub>1</sub> Bound**.
 
-| Category | Model | Image ROC-AUC | Pixel ROC-AUC | PRO AUC (`FPR <= 0.30`) | Oracle $F_1$ ($\tau_{\text{oracle}}$) | Unsupervised $F_1$ ($\tau_{0.995}$) | GPU Latency |
+| Category | Model | Image ROC-AUC | Pixel ROC-AUC | PRO AUC (`FPR <= 0.30`) | Oracle F<sub>1</sub> (τ<sub>oracle</sub>) | Unsupervised F<sub>1</sub> (τ<sub>0.995</sub>) | GPU Latency |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`metal_nut`** | ResNet-50 (CNN) | **99.85%** | 98.66% | 89.53% | 0.989 (`15.24`) | 0.894 (`12.58`) | 53.7 ms |
 | **`metal_nut`** | Swin-T (ViT) | 98.97% | **98.69%** | **90.22%** | 0.973 (`11.56`) | 0.894 (`8.92`) | **50.1 ms** |
@@ -67,9 +67,12 @@ Including **Per-Region Overlap (PRO AUC)** exposes fine-grained defect degradati
 
 ### Key Takeaways
 1. **CNN vs. ViT Inductive Bias:** ResNet-50 excels on sharp high-frequency structural edges (`transistor`: **99.25% vs. 92.96% Image ROC-AUC**, **93.61% vs. 85.98% PRO AUC**). Swin-T outperforms on continuous planar textures (`tile`: **82.95% vs. 77.78% PRO AUC**) due to non-local shifted-window attention.
-2. **Latency & Memory Scaling:** Swin-T's 576-d descriptors deliver a **$1.7\times$–$2.1\times$ GPU speedup** on memory-bound categories (`60.5 ms` vs. `126.3 ms` on `tile`).
-3. **Bayesian Asymmetric Factory Risk:** Operating thresholds can also be optimized via expected factory risk minimization incorporating realistic base rates ($\pi_0 = 0.98$, $\pi_1 = 0.02$) and asymmetric error costs ($C_{FN} = 10 \times C_{FP}$):
-   $$\mathcal{R}_{\text{factory}}(\tau) = C_{FP} \cdot \pi_0 \cdot \text{FPR}(\tau) + C_{FN} \cdot \pi_1 \cdot \text{FNR}(\tau)$$
+2. **Latency & Memory Scaling:** Swin-T's 576-d descriptors deliver a **1.7×–2.1× GPU speedup** on memory-bound categories (`60.5 ms` vs. `126.3 ms` on `tile`).
+3. **Bayesian Asymmetric Factory Risk:** Operating thresholds can also be optimized via expected factory risk minimization incorporating realistic base rates ($\pi_0 = 0.98$, $\pi_1 = 0.02$) and asymmetric error costs ($C_{\text{FN}} = 10 \times C_{\text{FP}}$):
+
+```math
+\mathcal{R}_{\text{factory}}(\tau) = C_{\text{FP}} \cdot \pi_0 \cdot \text{FPR}(\tau) + C_{\text{FN}} \cdot \pi_1 \cdot \text{FNR}(\tau)
+```
 
 ---
 
@@ -164,7 +167,7 @@ To verify that halving memory bank precision introduces zero operational degrada
 python execution/verify_fp16_precision.py
 ```
 
-| Category | Backbone | Test Images | Mean $\|\Delta S\|$ | Max $\|\Delta S\|$ | Mean Rel. Drift | Heatmap MAE | PASS/REJECT Agreement |
+| Category | Backbone | Test Images | Mean $\lvert \Delta S \rvert$ | Max $\lvert \Delta S \rvert$ | Mean Rel. Drift | Heatmap MAE | PASS/REJECT Agreement |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`metal_nut`** | ResNet-50 | 10 | `0.000322` | `0.002199` | `0.00138%` | `0.000203` | **100.0%** |
 | **`metal_nut`** | Swin-T | 10 | `0.000343` | `0.001158` | `0.00205%` | `0.000366` | **100.0%** |
@@ -184,7 +187,7 @@ On Windows, you can also double-click `run_app.bat`.
 #### Dashboard Capabilities:
 1. **Live Quality Inspector:** 4-panel visual inspection (optical frame, ground-truth mask, anomaly heatmap, blended overlay) with PASS/REJECT decision and safety margin.
 2. **Comparative Model Arena:** Side-by-side ResNet-50 vs. Swin-T spatial focus and CPU inference timing.
-3. **Bayesian Risk Simulator:** Interactive cost matrix ($C_{FN}$ vs. $C_{FP}$) showing optimal threshold shifts against factory priors.
+3. **Bayesian Risk Simulator:** Interactive cost matrix (C<sub>FN</sub> vs. C<sub>FP</sub>) showing optimal threshold shifts against factory priors.
 4. **Benchmark & Ablation Analytics:** Live rendering of `benchmark_summary.csv` and `ablation_summary.csv` (including PRO AUC).
 
 ---
