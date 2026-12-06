@@ -1,159 +1,118 @@
-import os
+"""Build serialized FP16 PatchCore Coreset memory banks from nominal MVTec AD training images.
+
+Uses `src.dataset.find_mvtec_root()` (or `--data-dir`) and `src.patchcore.PatchCore`
+sequential greedy minimax selection to avoid suboptimal batched approximations.
+"""
+
+import argparse
+from pathlib import Path
 import sys
 import time
-import zipfile
-from pathlib import Path
-from typing import List, Tuple
 
-import numpy as np
+from PIL import Image
 import torch
 import torchvision.transforms as transforms
-from PIL import Image
 
-# Anchor paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.dataset import find_mvtec_root
 from src.models import ResNet50FeatureExtractor, SwinTransformerFeatureExtractor
+from src.patchcore import PatchCore
 
-def unzip_all(data_dir: Path):
-    """Unzips any lingering zip files from kaggle CLI downloads."""
-    for z in data_dir.rglob("*.zip"):
-        try:
-            with zipfile.ZipFile(z, "r") as zf:
-                zf.extractall(z.parent)
-            z.unlink()
-        except Exception as e:
-            print(f"Warning: could not unzip {z.name}: {e}")
 
-def greedy_coreset(features: torch.Tensor, target_size: int, seed: int = 42) -> torch.Tensor:
-    """
-    Greedy Minimax Coreset Subsampling using random orthogonal projection (Johnson-Lindenstrauss).
-    Scales efficiently on CPU.
-    """
-    N, D = features.shape
-    if N <= target_size:
-        return features
+def build_bank_for_category(
+    cat: str,
+    model_type: str,
+    data_root: Path,
+    output_dir: Path,
+    coreset_ratio: float = 0.10,
+    max_patches: int = 0,
+) -> None:
+    """Extract patch embeddings from `train/good` and persist an FP16 Coreset bank."""
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    train_dir = data_root / cat / "train" / "good"
+    imgs = sorted(train_dir.glob("*.png"))
 
-    # Random projection to 128 dimensions for ultra-fast distance evaluation
-    proj_dim = min(128, D)
-    torch.manual_seed(seed)
-    np.random.seed(seed)
-    proj_matrix = torch.randn(D, proj_dim) / np.sqrt(proj_dim)
-    features_proj = torch.matmul(features, proj_matrix)
-
-    selected_indices = []
-    # Start with sample furthest from origin
-    first_idx = int(torch.argmax(torch.norm(features_proj, dim=1)).item())
-    selected_indices.append(first_idx)
-
-    min_distances = torch.norm(features_proj - features_proj[first_idx], dim=1)
-
-    # Batched selection for CPU speedup: pick top points in chunks
-    chunk_size = 50
-    steps = (target_size - 1) // chunk_size
-    remainder = (target_size - 1) % chunk_size
-
-    for _ in range(steps):
-        # Pick point with maximum distance to current coreset
-        top_indices = torch.topk(min_distances, k=chunk_size, largest=True).indices.tolist()
-        selected_indices.extend(top_indices)
-        # Update min distances with the new batch
-        new_dists = torch.cdist(features_proj, features_proj[top_indices])
-        min_new, _ = torch.min(new_dists, dim=1)
-        min_distances = torch.minimum(min_distances, min_new)
-
-    if remainder > 0:
-        top_indices = torch.topk(min_distances, k=remainder, largest=True).indices.tolist()
-        selected_indices.extend(top_indices)
-
-    return features[selected_indices[:target_size]]
-
-def build_bank_for_category(cat: str, model_type: str, output_dir: Path):
-    """
-    Extracts patch embeddings from all nominal images in train/good,
-    computes Greedy Coreset Subsampling, and saves the standalone tensor file.
-    """
-    device = torch.device("cpu")
-    train_dir = PROJECT_ROOT / "data" / "sample_images" / cat / "train" / "good"
-    imgs = sorted(list(train_dir.glob("*.png")))
-    
     if not imgs:
-        print(f"[{cat.upper()}] No images found in {train_dir}!")
+        print(f"[{cat.upper()}] Skipping: no training images found in {train_dir}")
         return
 
-    print(f"\n=======================================================")
-    print(f"Building Bank: Category={cat.upper()} | Model={model_type} | Samples={len(imgs)}")
-    print(f"=======================================================")
+    print(f"\n{'=' * 60}")
+    print(f"Building Bank: {cat.upper()} | {model_type} | Images={len(imgs)} | Device={device}")
+    print(f"{'=' * 60}")
 
-    transform = transforms.Compose([
+    tf = transforms.Compose([
         transforms.Resize((224, 224)),
         transforms.ToTensor(),
-        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
+        transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
     ])
 
     if "Swin" in model_type:
-        model = SwinTransformerFeatureExtractor().to(device).eval()
+        backbone = SwinTransformerFeatureExtractor()
         model_tag = "swin"
     else:
-        model = ResNet50FeatureExtractor().to(device).eval()
+        backbone = ResNet50FeatureExtractor()
         model_tag = "resnet"
+
+    engine = PatchCore(backbone=backbone, coreset_ratio=coreset_ratio, device=device)
 
     t0 = time.time()
     feats_list = []
-    
-    # Process images in small batches
     batch_size = 16
-    for i in range(0, len(imgs), batch_size):
-        batch_paths = imgs[i:i + batch_size]
-        tensors = [transform(Image.open(p).convert("RGB")) for p in batch_paths]
-        batch_tensor = torch.stack(tensors).to(device)
-        
-        with torch.no_grad():
-            f = model(batch_tensor)
-            B, C, H, W = f.shape
-            feats_flat = f.permute(0, 2, 3, 1).reshape(-1, C)
-            feats_list.append(feats_flat.cpu())
+    with torch.no_grad():
+        for i in range(0, len(imgs), batch_size):
+            batch_paths = imgs[i : i + batch_size]
+            tensors = []
+            for p in batch_paths:
+                with Image.open(p) as im:
+                    tensors.append(tf(im.convert("RGB")))
+            batch_tensor = torch.stack(tensors).to(device)
+            f = engine.backbone(batch_tensor)
+            _, C, _, _ = f.shape
+            feats_list.append(f.permute(0, 2, 3, 1).reshape(-1, C).cpu())
 
     all_features = torch.cat(feats_list, dim=0)
     total_patches = all_features.shape[0]
-    t_extract = time.time() - t0
-    print(f"Extracted {total_patches:,} patches in {t_extract:.2f}s (Shape: {all_features.shape})")
+    target_size = max(1, int(total_patches * coreset_ratio))
+    if max_patches > 0:
+        target_size = min(max_patches, target_size)
 
-    # Greedy Coreset Subsampling (10% ratio or max 12,000 for local efficiency)
-    target_size = min(12000, max(1500, int(total_patches * 0.10)))
-    print(f"Compressing via Greedy Coreset: {total_patches:,} -> {target_size:,} patches (10% ratio)...")
-    
-    t_core0 = time.time()
-    coreset_bank = greedy_coreset(all_features, target_size=target_size)
-    t_core = time.time() - t_core0
-    print(f"Coreset finished in {t_core:.2f}s. Final shape: {coreset_bank.shape}")
+    print(f"Extracted {total_patches:,} patches in {time.time() - t0:.2f}s. Running sequential greedy minimax -> {target_size:,}...")
 
-    # Save compact FP16 tensor (halves disk size from ~70 MB to ~35 MB with <0.01% score drift)
+    t_core = time.time()
+    coreset_bank = engine._coreset_subsampling(all_features, ratio=coreset_ratio, target_size=target_size, seed=42)
+    print(f"Coreset selected in {time.time() - t_core:.2f}s | Shape: {tuple(coreset_bank.shape)}")
+
     out_file = output_dir / f"coreset_{model_tag}_{cat}.pt"
-    torch.save(coreset_bank.half(), out_file)
+    torch.save(coreset_bank.cpu().half(), out_file)
     size_mb = out_file.stat().st_size / (1024 * 1024)
     print(f"Saved FP16 bank: {out_file.name} ({size_mb:.2f} MB)")
 
-def main():
-    sample_dir = PROJECT_ROOT / "data" / "sample_images"
-    unzip_all(sample_dir)
 
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build FP16 PatchCore Coreset banks.")
+    parser.add_argument("--data-dir", type=Path, default=None, help="Root directory containing category folders.")
+    parser.add_argument("--ratio", type=float, default=0.10, help="Coreset subsampling ratio (default: 0.10).")
+    parser.add_argument("--max-patches", type=int, default=0, help="Optional hard cap on bank patches (0 = no cap).")
+    args = parser.parse_args()
+
+    data_root = args.data_dir if args.data_dir is not None else find_mvtec_root()
     models_dir = PROJECT_ROOT / "models"
     models_dir.mkdir(parents=True, exist_ok=True)
 
-    categories = ["metal_nut", "tile", "transistor"]
-    models = ["Swin-T", "ResNet-50"]
+    print(f"Using dataset root: {data_root}")
+    for cat in ("metal_nut", "tile", "transistor"):
+        for model_name in ("Swin-T", "ResNet-50"):
+            build_bank_for_category(
+                cat=cat,
+                model_type=model_name,
+                data_root=data_root,
+                output_dir=models_dir,
+                coreset_ratio=args.ratio,
+                max_patches=args.max_patches,
+            )
 
-    t_total = time.time()
-    for cat in categories:
-        for m in models:
-            build_bank_for_category(cat, m, models_dir)
-
-    print(f"\n=======================================================")
-    print(f"ALL CORESET BANKS CREATED SUCCESSFULLY in {time.time() - t_total:.2f}s!")
-    print(f"Artifact directory: {models_dir}")
-    print(f"=======================================================")
 
 if __name__ == "__main__":
     main()

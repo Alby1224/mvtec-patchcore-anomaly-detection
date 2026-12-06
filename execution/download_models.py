@@ -66,7 +66,11 @@ def download_release_banks(
                     continue
                 target_path = models_dir / safe_name
                 with zf.open(member, "r") as src, open(target_path, "wb") as dst:
-                    dst.write(src.read())
+                    while True:
+                        chunk = src.read(1024 * 256)
+                        if not chunk:
+                            break
+                        dst.write(chunk)
 
         return all_banks_present(models_dir)
     except (urllib.error.URLError, urllib.error.HTTPError, zipfile.BadZipFile, OSError):

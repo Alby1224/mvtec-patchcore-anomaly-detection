@@ -35,40 +35,45 @@ High-throughput manufacturing lines produce mostly conforming parts (~98%), whil
 
 I implemented an unsupervised, **one-class** anomaly detection and pixel-level localization pipeline based on **PatchCore** (Roth et al., 2022), comparing two distinct inductive biases across three orthogonal industrial domains (`metal_nut`, `tile`, `transistor`):
 
-- **ResNet-50 (CNN):** Intermediate feature extraction from raw `layer2` and `layer3` activations (1536-d patch tokens) with independent spatial average pooling (`3x3`, stride 1).
+- **ResNet-50 (CNN):** Intermediate feature extraction from raw `layer2` and `layer3` activations (1,536-d patch tokens) with independent spatial average pooling (`3x3`, stride 1).
 - **Swin Transformer (Swin-T):** Hierarchical *Shifted-Window Self-Attention* across Stage 2 and Stage 3 (576-d patch tokens — **2.67× more compact** than ResNet-50).
 
-Both backbones are paired with **Greedy Minimax Coreset Subsampling** ($\alpha = 0.10$, accelerated via seeded Johnson-Lindenstrauss random projection $d=128$) and **Neighborhood Softmax Reweighting** ($b=9$) to suppress specular false alarms while preserving sub-80ms GPU inference latency.
+Both backbones are paired with **GPU-accelerated Greedy Minimax Coreset Subsampling** (ratio `0.10`, via seeded Johnson-Lindenstrauss random projection `d = 128`) and **Neighborhood Softmax Reweighting** (`b = 9`) to suppress specular false alarms while keeping pure GPU forward + distance search latency between **21.8 ms and 29.7 ms** (`52.0–83.8 ms` end-to-end with I/O).
 
 ---
 
-## Benchmark Results (Tesla T4 GPU)
+## Benchmark Results (Tesla T4 GPU, 10% Full Coreset Banks)
 
-All metrics are evaluated on standard MVTec AD splits (`train/good/` only during `fit()`; unseen nominals + flawed parts during evaluation). Thresholding strictly separates the **zero-leakage Unsupervised Industrial Quantile** ($\tau_{0.995}$ on training nominals) from the **Oracle F<sub>1</sub> Bound**.
+All metrics are evaluated on standard MVTec AD splits (`train/good/` only during `fit()`; unseen nominals + flawed parts during evaluation). Thresholding separates the **zero-leakage Unsupervised Train Quantile** (`99.5%` quantile on training nominals), the **Oracle F1 Upper Bound**, and the **Bayesian Factory Risk Optimal Threshold**.
 
-| Category | Model | Image ROC-AUC | Pixel ROC-AUC | PRO AUC (`FPR <= 0.30`) | Oracle F<sub>1</sub> (τ<sub>oracle</sub>) | Unsupervised F<sub>1</sub> (τ<sub>0.995</sub>) | GPU Latency |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`metal_nut`** | ResNet-50 (CNN) | **99.85%** | 98.66% | 89.53% | 0.989 (`15.24`) | 0.894 (`12.58`) | 53.7 ms |
-| **`metal_nut`** | Swin-T (ViT) | 98.97% | **98.69%** | **90.22%** | 0.973 (`11.56`) | 0.894 (`8.92`) | **50.1 ms** |
-| **`tile`** | ResNet-50 (CNN) | **100.00%** | 95.44% | 77.78% | 1.000 (`14.44`) | 0.836 (`10.28`) | 126.3 ms |
-| **`tile`** | Swin-T (ViT) | 99.93% | **96.33%** | **82.95%** | 0.994 (`14.28`) | **0.840** (`7.08`) | **60.5 ms** |
-| **`transistor`** | ResNet-50 (CNN) | **99.25%** | **97.57%** | **93.61%** | **0.951** (`14.81`) | **0.593** (`12.30`) | 131.2 ms |
-| **`transistor`** | Swin-T (ViT) | 92.96% | 97.44% | 85.98% | 0.841 (`13.26`) | 0.571 (`9.11`) | **77.5 ms** |
+| Category | Model | Image ROC-AUC | Pixel ROC-AUC | PRO AUC (`FPR <= 0.30`) | Oracle F1 (`tau`) | Unsup. F1 (`tau`) | Bayes F1 (`tau`) | Compute Latency | E2E Latency |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`metal_nut`** | ResNet-50 (CNN) | **99.90%** | 98.66% | **92.96%** | **0.995** (`17.02`) | 0.894 (`12.98`) | **0.995** (`16.92`) | 29.7 ms | 52.6 ms |
+| **`metal_nut`** | Swin-T (ViT) | 98.63% | **98.69%** | 92.81% | 0.978 (`12.42`) | 0.894 (`9.29`) | 0.967 (`13.41`) | **21.9 ms** | **52.0 ms** |
+| **`tile`** | ResNet-50 (CNN) | **100.00%** | 95.44% | 83.99% | **1.000** (`15.44`) | 0.836 (`10.96`) | **1.000** (`13.53`) | 29.7 ms | 68.1 ms |
+| **`tile`** | Swin-T (ViT) | 99.93% | **96.33%** | **86.25%** | 0.994 (`15.19`) | 0.836 (`7.38`) | 0.994 (`13.76`) | **21.9 ms** | **65.2 ms** |
+| **`transistor`** | ResNet-50 (CNN) | **99.29%** | **97.57%** | **94.18%** | **0.950** (`16.01`) | **0.580** (`12.85`) | **0.940** (`15.71`) | 27.7 ms | 83.8 ms |
+| **`transistor`** | Swin-T (ViT) | 93.46% | 97.44% | 89.64% | 0.845 (`13.89`) | 0.571 (`9.44`) | 0.818 (`12.96`) | **21.8 ms** | **83.2 ms** |
 
-### Coreset Subsampling Ablation Study (`metal_nut`, ResNet-50)
+*Latency breakdown:* **Compute Latency** isolates warmed-up GPU tensor forward + `cdist` search (`batch_size=1`); **E2E Latency** includes CPU image loading, resizing, host-to-device transfer, and Gaussian smoothing (`~12–19 parts/s` throughput).
 
-Including **Per-Region Overlap (PRO AUC)** exposes fine-grained defect degradation at 1% compression that aggregate Pixel ROC-AUC masks (`98.57%` vs `98.68%`):
+### Extended Coreset Subsampling Ablation (`metal_nut ResNet-50` & `tile Swin-T`)
 
-| Coreset Ratio ($\alpha$) | Bank Size | VRAM Footprint | Fit Time | Inference Latency | Image ROC-AUC | Pixel ROC-AUC | PRO AUC |
-| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **1%** | 1,724 | 10.10 MB | 90.3 s | 10.0 ms | 99.95% | 98.57% | **84.50%** |
-| **5%** | 8,624 | 50.53 MB | 369.9 s | 16.1 ms | 99.95% | 98.68% | **90.56%** |
-| **10%** (Default) | 17,248 | 101.06 MB | 766.2 s | 23.6 ms | 99.85% | 98.66% | **89.53%** |
+Running GPU-accelerated sequential greedy minimax across both inductive biases confirms that `1%–5%` compression preserves Image ROC-AUC (`99.76%–100.00%`) and stable connected-component **PRO AUC** (`92.84%–93.06%` on `metal_nut`; `86.34%–86.38%` on `tile`) while slashing VRAM footprint:
+
+| Category | Model | Coreset Ratio | Bank Size | VRAM Footprint | Fit Time | Compute Latency | Image ROC-AUC | Pixel ROC-AUC | PRO AUC |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`metal_nut`** | ResNet-50 | **1%** | 1,724 | 10.10 MB | 22.9 s | 10.1 ms | 99.76% | 98.57% | 92.84% |
+| **`metal_nut`** | ResNet-50 | **5%** | 8,624 | 50.53 MB | 17.8 s | 16.9 ms | **99.95%** | **98.68%** | **93.06%** |
+| **`metal_nut`** | ResNet-50 | **10%** (Default) | 17,248 | 101.06 MB | 27.8 s | 27.1 ms | 99.90% | 98.66% | 92.96% |
+| **`tile`** | Swin-T | **1%** | 1,803 | 3.96 MB | 22.1 s | 14.9 ms | **100.00%** | 96.30% | 86.34% |
+| **`tile`** | Swin-T | **5%** | 9,016 | 19.81 MB | 21.1 s | 18.6 ms | 99.93% | **96.36%** | **86.38%** |
+| **`tile`** | Swin-T | **10%** (Default) | 18,032 | 39.62 MB | 33.4 s | 21.7 ms | 99.93% | 96.33% | 86.25% |
 
 ### Key Takeaways
-1. **CNN vs. ViT Inductive Bias:** ResNet-50 excels on sharp high-frequency structural edges (`transistor`: **99.25% vs. 92.96% Image ROC-AUC**, **93.61% vs. 85.98% PRO AUC**). Swin-T outperforms on continuous planar textures (`tile`: **82.95% vs. 77.78% PRO AUC**) due to non-local shifted-window attention.
-2. **Latency & Memory Scaling:** Swin-T's 576-d descriptors deliver a **1.7×–2.1× GPU speedup** on memory-bound categories (`60.5 ms` vs. `126.3 ms` on `tile`).
-3. **Bayesian Asymmetric Factory Risk:** Operating thresholds can also be optimized via expected factory risk minimization incorporating realistic base rates ($\pi_0 = 0.98$, $\pi_1 = 0.02$) and asymmetric error costs ($C_{\text{FN}} = 10 \times C_{\text{FP}}$):
+1. **CNN vs. ViT Inductive Bias:** ResNet-50 excels on sharp high-frequency structural edges (`transistor`: **99.29% vs. 93.46% Image ROC-AUC**, **94.18% vs. 89.64% PRO AUC**). Swin-T outperforms on continuous planar textures (`tile`: **86.25% vs. 83.99% PRO AUC**, **96.33% vs. 95.44% Pixel ROC-AUC**) due to shifted-window self-attention.
+2. **Compute & VRAM Scaling:** Swin-T's 576-d descriptors deliver a **21%–27% pure GPU compute speedup** (**21.8–21.9 ms** vs. **27.7–29.7 ms**) and **-60.8% VRAM footprint** (**39.62 MB** vs. **101.06 MB** at 10% coreset on 230 images), while overall end-to-end throughput (`52.0–83.8 ms`) is bounded by host disk I/O and preprocessing.
+3. **Bayesian Asymmetric Factory Risk & In-Sample Quantile Gap:** Evaluating `tau_0.995` directly on `train/good` causes over-rejection (`F1 = 0.57–0.89`) due to in-sample coreset nearest-neighbor shift, motivating held-out nominal validation splits in production. Under factory priors ($\pi_0 = 0.98$, $\pi_1 = 0.02$) and heavy escape penalty ($C_{\text{FN}} = 100 \times C_{\text{FP}}$, effective penalty ratio $2.04:1$), minimizing expected factory loss achieves **`FN = 0` on `tile`**, `FN = 1` on `metal_nut` and `transistor` (ResNet-50), and cuts `transistor` Swin-T escapes from **11 down to 4**:
 
 ```math
 \mathcal{R}_{\text{factory}}(\tau) = C_{\text{FP}} \cdot \pi_0 \cdot \text{FPR}(\tau) + C_{\text{FN}} \cdot \pi_1 \cdot \text{FNR}(\tau)
@@ -83,7 +88,7 @@ flowchart LR
     A["Input Image (224x224)"] --> B["Frozen Backbone\n(ResNet-50 / Swin-T)"]
     B --> C["Stage 2 + Stage 3\nIndependent AvgPool (3x3)"]
     C --> D["Bilinear Align & Concat\n(28x28x1536 or 28x28x576)"]
-    D --> E["Training: JL Projection (128-d)\n+ Greedy Minimax Coreset (10%)"]
+    D --> E["Training: JL Projection (128-d)\n+ GPU Greedy Minimax Coreset (10%)"]
     E --> F["FP16 Memory Bank (.pt)"]
     D --> G["Inference: k-NN Distance (cdist)\n+ Softmax Reweighting (b=9)"]
     F --> G
@@ -107,17 +112,22 @@ mvtec-patchcore-anomaly-detection/
 │   └── visualization.py                  # Heatmaps, overlays, barplots & failure inspection grids
 ├── execution/                            # Runnable applications & utilities
 │   ├── app_streamlit.py                  # Interactive Quality Inspector & Model Arena dashboard
-│   ├── build_coreset_banks.py            # Rebuilds FP16 Coreset .pt banks locally from train/good
+│   ├── build_coreset_banks.py            # Rebuilds FP16 Coreset .pt banks locally via minimax
 │   ├── download_models.py                # Fetches prebuilt FP16 Coreset banks from GitHub Releases
 │   └── verify_fp16_precision.py          # Benchmarks FP32 vs FP16 score and heatmap drift
+├── tests/
+│   └── test_core.py                      # Unit & mathematical invariant tests for src/
 ├── notebooks/
-│   ├── mvtec_industrial_anomaly_detection.ipynb  # Self-contained Kaggle GPU notebook
+│   ├── mvtec_industrial_anomaly_detection.ipynb  # Self-contained Kaggle GPU notebook (with outputs)
 │   └── kernel-metadata.json              # Kaggle kernel configuration
 ├── deliverables/
 │   └── benchmarks/
 │       ├── benchmark_summary.csv         # Full 3-category benchmark metrics
-│       ├── ablation_summary.csv          # Coreset ratio sensitivity table (1%, 5%, 10%)
-│       └── fp16_precision_verification.csv  # Empirical FP32 vs FP16 precision check table
+│       ├── ablation_summary.csv          # Extended Coreset sensitivity table (metal_nut + tile)
+│       ├── fp16_full_bank_verification.csv # Full-dataset Kaggle FP32 vs FP16 verification
+│       ├── fp16_precision_verification.csv # Local gallery FP32 vs FP16 precision check table
+│       ├── eda_summary.csv               # MVTec category split statistics
+│       └── kaggle_eval_cache.npz         # Exact Tesla T4 test scores & 28x28 grids
 ├── data/
 │   ├── industrial_test_gallery/          # Curated test samples & binary masks for UI inspection
 │   ├── sample_images/                    # Lightweight local samples for zero-config fallback
@@ -133,7 +143,7 @@ mvtec-patchcore-anomaly-detection/
 
 ## Quickstart & Reproducibility
 
-### 1. Clone and Install Dependencies
+### 1. Clone, Install Dependencies & Run Unit Tests
 ```bash
 git clone https://github.com/Alby1224/mvtec-patchcore-anomaly-detection.git
 cd mvtec-patchcore-anomaly-detection
@@ -145,38 +155,35 @@ python -m venv .venv
 source .venv/bin/activate
 
 pip install -r requirements.txt
+python -m unittest discover -s tests -v
 ```
 
 ### 2. Prebuilt FP16 Coreset Memory Banks (`models/*.pt`)
-To keep Git history lightweight while preserving full-dataset fidelity, the six serialized Coreset banks are quantized to `float16` (reducing total storage from **257.79 MB** in `float32` to **128.90 MB**, or **107.31 MB** compressed in `coreset_banks_fp16.zip`) and distributed via **GitHub Releases (`v1.0.0`)**:
+The six full 10% Coreset banks (`16,699–18,032` patches per category) are quantized to `float16` (reducing total size from **418.80 MiB** in `float32` to **209.40 MiB**, or **174.61 MiB** compressed in `coreset_banks_fp16.zip`) and distributed via **GitHub Releases (`v1.0.0`)**:
 
-- **Automatic Download:** Running `Live Neural Inference (CPU)` in the Streamlit dashboard automatically fetches `coreset_banks_fp16.zip` into `models/` on first use (with a one-click sidebar button as well).
+- **Automatic Download:** Running `Live Neural Inference` in the Streamlit dashboard automatically fetches `coreset_banks_fp16.zip` into `models/` on first use (with a sidebar download button as well).
 - **Manual CLI Download:**
   ```bash
   python execution/download_models.py
   ```
-- **Offline Fallback / Rebuild:** If offline without `.pt` files, Streamlit falls back cleanly to `data/sample_images/` (3 reference samples per category) or calibrated benchmark mode. To rebuild full banks from scratch using the complete MVTec AD dataset, place the categories in `data/sample_images/` and run:
+- **Offline Fallback / Full Rebuild:** If `.pt` banks are absent, Streamlit either serves exact precomputed Kaggle benchmark outputs (`kaggle_eval_cache.npz`) or falls back with an explicit warning to 3 nominal samples in `data/sample_images/`. To rebuild full 10% banks locally from MVTec AD, extract categories into `data/raw/mvtec/` and run:
   ```bash
-  python execution/build_coreset_banks.py
+  python execution/build_coreset_banks.py --data-dir data/raw/mvtec --ratio 0.10
   ```
 
 #### Empirical FP32 vs. FP16 Precision Verification
-To verify that halving memory bank precision introduces zero operational degradation, [`verify_fp16_precision.py`](execution/verify_fp16_precision.py) extracts native `FP32` patch descriptors from local nominal training frames, quantizes a duplicate bank to `FP16` (promoted back to `float32` during `cdist`), and evaluates all curated test images across every category and backbone (`deliverables/benchmarks/fp16_precision_verification.csv`):
+Full-dataset verification in the Kaggle notebook (`fp16_full_bank_verification.csv`, evaluating all `100–117` test images against the `16,699–18,032` patch Coreset banks) confirms negligible quantization drift:
 
-```bash
-python execution/verify_fp16_precision.py
-```
-
-| Category | Backbone | Test Images | Mean $\lvert \Delta S \rvert$ | Max $\lvert \Delta S \rvert$ | Mean Rel. Drift | Heatmap MAE | PASS/REJECT Agreement |
+| Category | Backbone | Test Images | Bank Patches | Mean $\lvert\Delta S\rvert$ | Max $\lvert\Delta S\rvert$ | Mean Rel. Drift | Decision Agreement |
 | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`metal_nut`** | ResNet-50 | 10 | `0.000322` | `0.002199` | `0.00138%` | `0.000203` | **100.0%** |
-| **`metal_nut`** | Swin-T | 10 | `0.000343` | `0.001158` | `0.00205%` | `0.000366` | **100.0%** |
-| **`tile`** | ResNet-50 | 10 | `0.000328` | `0.001211` | `0.00147%` | `0.000213` | **100.0%** |
-| **`tile`** | Swin-T | 10 | `0.000490` | `0.001106` | `0.00201%` | `0.000331` | **100.0%** |
-| **`transistor`** | ResNet-50 | 10 | `0.000179` | `0.000566` | `0.00095%` | `0.000205` | **100.0%** |
-| **`transistor`** | Swin-T | 10 | `0.000216` | `0.000425` | `0.00144%` | `0.000330` | **100.0%** |
+| **`metal_nut`** | ResNet-50 | 115 | 17,248 | `0.001620` | `0.165207` | `0.00795%` | **99.13%** |
+| **`metal_nut`** | Swin-T | 115 | 17,248 | `0.000901` | `0.059242` | `0.00559%` | **99.13%** |
+| **`tile`** | ResNet-50 | 117 | 18,032 | `0.000548` | `0.027639` | `0.00343%` | **100.00%** |
+| **`tile`** | Swin-T | 117 | 18,032 | `0.000190` | `0.001020` | `0.00126%` | **99.15%** |
+| **`transistor`** | ResNet-50 | 100 | 16,699 | `0.001330` | `0.099804` | `0.00733%` | **99.00%** |
+| **`transistor`** | Swin-T | 100 | 16,699 | `0.001343` | `0.089403` | `0.01034%` | **99.00%** |
 
-Across all 60 model-image evaluations, mean score drift remains under `0.0021%` with **100.0% decision agreement**, validating `FP16` serialization for portable distribution.
+Local sanity verification on curated gallery subsets (`fp16_precision_verification.csv`, 10 samples/category, `2,352` patches) yields **100.0% decision agreement** and mean relative drift `<= 0.0124%` via `python execution/verify_fp16_precision.py`.
 
 ### 3. Launch the Interactive Dashboard
 ```bash
@@ -185,10 +192,10 @@ streamlit run execution/app_streamlit.py
 On Windows, you can also double-click `run_app.bat`.
 
 #### Dashboard Capabilities:
-1. **Live Quality Inspector:** 4-panel visual inspection (optical frame, ground-truth mask, anomaly heatmap, blended overlay) with PASS/REJECT decision and safety margin.
-2. **Comparative Model Arena:** Side-by-side ResNet-50 vs. Swin-T spatial focus and CPU inference timing.
-3. **Bayesian Risk Simulator:** Interactive cost matrix (C<sub>FN</sub> vs. C<sub>FP</sub>) showing optimal threshold shifts against factory priors.
-4. **Benchmark & Ablation Analytics:** Live rendering of `benchmark_summary.csv` and `ablation_summary.csv` (including PRO AUC).
+1. **Live Quality Inspector:** 4-panel visual inspection (optical frame, ground-truth mask, anomaly heatmap, blended overlay) with PASS/REJECT decision and telemetry. Uploaded custom images automatically switch to `Live Neural Inference (CPU)`.
+2. **Comparative Model Arena:** Side-by-side ResNet-50 vs. Swin-T spatial focus and latency breakdown aligned with the selected threshold strategy.
+3. **Bayesian Risk Simulator:** Interactive cost matrix ($C_{\text{FN}}$ vs. $C_{\text{FP}}$ and $\pi_1$) computing real empirical factory loss curves and confusion matrices directly from `kaggle_eval_cache.npz`.
+4. **Benchmark & Ablation Analytics:** Live rendering of `benchmark_summary.csv` and extended `ablation_summary.csv` (including PRO AUC).
 
 ---
 

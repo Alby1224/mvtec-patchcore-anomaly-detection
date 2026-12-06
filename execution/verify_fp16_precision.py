@@ -1,9 +1,10 @@
 """Verify numerical drift between native FP32 and FP16-quantized PatchCore memory banks.
 
-Extracts fresh FP32 patch embeddings from local nominal training samples,
-quantizes a copy to float16 -> float32 (matching the serialized Release banks),
-and compares image-level anomaly scores, PASS/REJECT decisions, and 2D heatmaps
-across all available test images in `data/industrial_test_gallery/`.
+Extracts fresh FP32 patch descriptors from local nominal training samples
+(`data/sample_images/<cat>/train/good`), quantizes a copy to float16 -> float32
+(matching the serialized Release banks), and compares Roth et al. (2022) Eq. 6-7
+image scores, PASS/REJECT decisions, and Gaussian-smoothed 2D heatmaps across
+all test images in `data/industrial_test_gallery/`.
 """
 
 from pathlib import Path
@@ -13,6 +14,7 @@ from typing import Dict, List, Tuple
 import numpy as np
 import pandas as pd
 from PIL import Image
+from scipy.ndimage import gaussian_filter
 import torch
 import torch.nn.functional as F
 import torchvision.transforms as transforms
@@ -23,34 +25,35 @@ sys.path.insert(0, str(PROJECT_ROOT))
 from src.models import ResNet50FeatureExtractor, SwinTransformerFeatureExtractor
 
 
-# Reference decision thresholds aligned with the live CPU configuration
-REFERENCE_THRESHOLDS: Dict[str, Dict[str, float]] = {
-    "metal_nut": {"ResNet-50": 17.5000, "Swin-T": 13.9000},
-    "tile": {"ResNet-50": 14.5000, "Swin-T": 16.5000},
-    "transistor": {"ResNet-50": 15.5000, "Swin-T": 14.0000},
-}
-
-
 def compute_score_and_map(
     patches: torch.Tensor,
     bank_f32: torch.Tensor,
     h_feat: int,
     w_feat: int,
+    gaussian_sigma: float = 4.0,
 ) -> Tuple[float, np.ndarray]:
-    """Compute Roth et al. (2022) Eq. 6-7 reweighted score and upsampled 2D distance map."""
+    """Compute Roth et al. (2022) Eq. 6-7 reweighted score (N_b(m*)) and 2D heatmap."""
     dists = torch.cdist(patches, bank_f32, p=2)
-    min_d, _ = torch.min(dists, dim=1)
-    s_star, max_idx = torch.max(min_d, dim=0)
+    min_d, min_idx = torch.min(dists, dim=1)
+    s_star, max_patch_idx = torch.max(min_d, dim=0)
 
     b = min(9, bank_f32.shape[0])
-    top_b, _ = torch.topk(dists[max_idx], k=b, largest=False)
-    max_d = torch.max(top_b)
-    weights = torch.exp(top_b - max_d)
-    w_star = 1.0 - (torch.exp(s_star - max_d) / (torch.sum(weights) + 1e-8))
-    score = float((w_star * s_star).item())
+    if bank_f32.shape[0] > 1 and b > 1:
+        m_star_idx = int(min_idx[max_patch_idx].item())
+        m_star_dists = torch.cdist(bank_f32[m_star_idx : m_star_idx + 1], bank_f32, p=2).squeeze(0)
+        _, nb_idx = torch.topk(m_star_dists, k=b, largest=False)
+        nb_dists = dists[max_patch_idx, nb_idx]
+        max_d = torch.max(nb_dists)
+        weights = torch.exp(nb_dists - max_d)
+        w_star = 1.0 - (torch.exp(s_star - max_d) / (torch.sum(weights) + 1e-8))
+        score = float((w_star * s_star).item())
+    else:
+        score = float(s_star.item())
 
     dist_map = min_d.reshape(1, 1, h_feat, w_feat)
-    amap = F.interpolate(dist_map, size=(224, 224), mode="bilinear", align_corners=False).squeeze().numpy()
+    amap = F.interpolate(dist_map, size=(224, 224), mode="bilinear", align_corners=False).squeeze(0).squeeze(0).numpy()
+    if gaussian_sigma > 0:
+        amap = gaussian_filter(amap, sigma=gaussian_sigma)
     return score, amap
 
 
@@ -65,6 +68,19 @@ def collect_test_images(cat: str) -> List[Path]:
     return []
 
 
+def load_reference_thresholds() -> Dict[str, Dict[str, float]]:
+    """Load Oracle Tau thresholds from deliverables/benchmarks/benchmark_summary.csv."""
+    csv_path = PROJECT_ROOT / "deliverables" / "benchmarks" / "benchmark_summary.csv"
+    thresholds: Dict[str, Dict[str, float]] = {}
+    if csv_path.exists():
+        df = pd.read_csv(csv_path)
+        for _, row in df.iterrows():
+            cat = str(row["Category"])
+            model_key = "Swin-T" if "Swin" in str(row["Model"]) else "ResNet-50"
+            thresholds.setdefault(cat, {})[model_key] = float(row["Oracle Tau"])
+    return thresholds
+
+
 def main() -> None:
     device = torch.device("cpu")
     tf = transforms.Compose([
@@ -77,10 +93,11 @@ def main() -> None:
         "ResNet-50": ResNet50FeatureExtractor().to(device).eval(),
         "Swin-T": SwinTransformerFeatureExtractor().to(device).eval(),
     }
+    ref_thresholds = load_reference_thresholds()
 
     records = []
     print("=" * 76)
-    print("FP32 vs. FP16 CORESET PRECISION VERIFICATION")
+    print("FP32 vs. FP16 CORESET PRECISION VERIFICATION (with Gaussian Sigma=4.0)")
     print("=" * 76)
 
     for cat in ("metal_nut", "tile", "transistor"):
@@ -92,27 +109,25 @@ def main() -> None:
             continue
 
         for model_name, backbone in backbones.items():
-            # 1. Extract native FP32 reference bank
             feats_list = []
             with torch.no_grad():
                 for p in train_imgs:
-                    t = tf(Image.open(p).convert("RGB")).unsqueeze(0).to(device)
+                    with Image.open(p) as im:
+                        t = tf(im.convert("RGB")).unsqueeze(0).to(device)
                     f = backbone(t)
                     feats_list.append(f.permute(0, 2, 3, 1).reshape(-1, f.shape[1]).cpu())
 
             bank_fp32 = torch.cat(feats_list, dim=0).float()
             bank_fp16 = bank_fp32.half().float()
 
-            tau = REFERENCE_THRESHOLDS[cat][model_name]
-            abs_diffs = []
-            rel_diffs = []
-            map_mae_list = []
+            tau = ref_thresholds.get(cat, {}).get(model_name, 14.0)
+            abs_diffs, rel_diffs, map_mae_list = [], [], []
             agreements = 0
 
-            # 2. Evaluate all test images under both precisions
             with torch.no_grad():
                 for tp in test_imgs:
-                    t = tf(Image.open(tp).convert("RGB")).unsqueeze(0).to(device)
+                    with Image.open(tp) as im:
+                        t = tf(im.convert("RGB")).unsqueeze(0).to(device)
                     f = backbone(t)
                     _, C, H_f, W_f = f.shape
                     patches = f.permute(0, 2, 3, 1).reshape(-1, C).cpu()
@@ -135,8 +150,8 @@ def main() -> None:
 
             print(
                 f"[{cat.upper():10s}] {model_name:9s} | N={len(test_imgs):2d} | "
-                f"Mean |dS|={mean_abs:.6f} | Max |dS|={max_abs:.6f} | "
-                f"Rel={mean_rel:.5f}% | Agree={agree_pct:.1f}%"
+                f"Patches={bank_fp32.shape[0]} | Mean |dS|={mean_abs:.6f} | "
+                f"Max |dS|={max_abs:.6f} | Rel={mean_rel:.5f}% | Agree={agree_pct:.1f}%"
             )
 
             records.append({
