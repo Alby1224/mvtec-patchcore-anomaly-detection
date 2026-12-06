@@ -1,5 +1,4 @@
 import os
-import glob
 from pathlib import Path
 from typing import Optional, Tuple, List, Dict
 from PIL import Image
@@ -14,7 +13,7 @@ def find_mvtec_root() -> Path:
     environments and local setups.
     """
     if os.path.exists("/kaggle/input"):
-        for root, dirs, files in os.walk("/kaggle/input"):
+        for root, dirs, _ in os.walk("/kaggle/input"):
             for c in dirs:
                 if os.path.exists(os.path.join(root, c, "train", "good")):
                     return Path(root)
@@ -30,9 +29,12 @@ def find_mvtec_root() -> Path:
     for c in candidates:
         if c.exists():
             for cat in ["metal_nut", "tile", "transistor"]:
-                if (c / cat).exists():
+                if (c / cat / "train" / "good").exists():
                     return c
-    return candidates[0]
+    raise FileNotFoundError(
+        "MVTec AD dataset root not found. Expected 'train/good' inside "
+        "data/raw/mvtec/<category> or data/sample_images/<category>."
+    )
 
 
 class MVTecDataset(Dataset):
@@ -124,12 +126,14 @@ class MVTecDataset(Dataset):
 
     def __getitem__(self, idx: int) -> Tuple[torch.Tensor, int, torch.Tensor, str, str]:
         item = self.samples[idx]
-        img = Image.open(item["img_path"]).convert("RGB")
+        with Image.open(item["img_path"]) as img_f:
+            img = img_f.convert("RGB")
         img_t = self.transform(img)
 
         # Ground-truth binary mask handling
         if item["mask_path"] is not None and os.path.exists(item["mask_path"]):
-            mask_img = Image.open(item["mask_path"]).convert("L")
+            with Image.open(item["mask_path"]) as mask_f:
+                mask_img = mask_f.convert("L")
             mask_t = (self.mask_transform(mask_img) > 0.5).float()
         else:
             mask_t = torch.zeros((1, self.img_size, self.img_size), dtype=torch.float32)

@@ -1,0 +1,4 @@
+Category,Domain Family,Train Nominal,Test Nominal,Test Anomaly,Total Test,Anomaly Ratio (%),Defect Subtypes
+metal_nut,Mechanical,220,22,93,115,80.9,"bent, color, flip, scratch"
+tile,Texture/Surface,230,33,84,117,71.8,"crack, glue_strip, gray_stroke, oil, rough"
+transistor,Electronics,213,60,40,100,40.0,"bent_lead, cut_lead, damaged_case, misplaced"

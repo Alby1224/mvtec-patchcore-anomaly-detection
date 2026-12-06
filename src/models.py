@@ -2,7 +2,6 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torchvision.models as models
-from typing import Tuple
 
 
 class ResNet50FeatureExtractor(nn.Module):
@@ -30,6 +29,10 @@ class ResNet50FeatureExtractor(nn.Module):
             param.requires_grad = False
 
         self.pool = nn.AvgPool2d(kernel_size=pool_kernel_size, stride=1, padding=pool_kernel_size // 2)
+
+    def train(self, mode: bool = True):
+        """Keep frozen backbone and BatchNorm running statistics permanently in eval mode."""
+        return super().train(False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """
@@ -74,6 +77,10 @@ class SwinTransformerFeatureExtractor(nn.Module):
             param.requires_grad = False
 
         self.pool = nn.AvgPool2d(kernel_size=pool_kernel_size, stride=1, padding=pool_kernel_size // 2)
+
+    def train(self, mode: bool = True):
+        """Keep frozen backbone and BatchNorm running statistics permanently in eval mode."""
+        return super().train(False)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         """

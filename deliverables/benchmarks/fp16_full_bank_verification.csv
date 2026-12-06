@@ -1,0 +1,7 @@
+Category,Model,Test Samples,Bank Patches,Mean |Delta Score|,Max |Delta Score|,Mean Rel. Drift (%),Decision Agreement (%)
+metal_nut,ResNet-50 (CNN),115,17248,0.00162,0.165207,0.00795,99.13
+metal_nut,Swin-T (Transformer),115,17248,0.000901,0.059242,0.00559,99.13
+tile,ResNet-50 (CNN),117,18032,0.000548,0.027639,0.00343,100.0
+tile,Swin-T (Transformer),117,18032,0.00019,0.00102,0.00126,99.15
+transistor,ResNet-50 (CNN),100,16699,0.00133,0.099804,0.00733,99.0
+transistor,Swin-T (Transformer),100,16699,0.001343,0.089403,0.01034,99.0

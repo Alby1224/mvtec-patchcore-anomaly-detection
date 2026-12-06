@@ -1,7 +1,7 @@
-Category,Model,Image ROC-AUC (%),Pixel ROC-AUC (%),PRO AUC (%),Oracle F1,Oracle Tau,Unsupervised Tau (99.5%),Unsupervised F1,Fit Time (s),Latency (ms)
-metal_nut,ResNet-50 (CNN),99.85,98.66,89.53,0.989,15.2434,12.5827,0.894,785.3,53.7
-metal_nut,Swin-T (Transformer),98.97,98.69,90.22,0.973,11.5559,8.921,0.894,773.0,50.1
-tile,ResNet-50 (CNN),100.0,95.44,77.78,1.0,14.4443,10.2817,0.836,863.5,126.3
-tile,Swin-T (Transformer),99.93,96.33,82.95,0.994,14.279,7.0848,0.84,843.0,60.5
-transistor,ResNet-50 (CNN),99.25,97.57,93.61,0.951,14.8109,12.2977,0.593,726.8,131.2
-transistor,Swin-T (Transformer),92.96,97.44,85.98,0.841,13.2609,9.1077,0.571,711.7,77.5
+Category,Model,Total Train Patches,Coreset Patches,Image ROC-AUC (%),Pixel ROC-AUC (%),PRO AUC (%),Oracle F1,Oracle Tau,Unsupervised Tau (99.5%),Unsupervised F1,Bayes Tau,Bayes F1,Fit Time (s),Compute Latency (ms),E2E Latency (ms)
+metal_nut,ResNet-50 (CNN),172480,17248,99.9,98.66,92.96,0.995,17.0167,12.9765,0.894,16.9236,0.995,28.24,29.7,52.6
+metal_nut,Swin-T (Transformer),172480,17248,98.63,98.69,92.81,0.978,12.4239,9.2927,0.894,13.4072,0.967,27.43,21.9,52.0
+tile,ResNet-50 (CNN),180320,18032,100.0,95.44,83.99,1.0,15.4405,10.9594,0.836,13.5256,1.0,33.44,29.7,68.1
+tile,Swin-T (Transformer),180320,18032,99.93,96.33,86.25,0.994,15.1913,7.3833,0.836,13.7622,0.994,32.26,21.9,65.2
+transistor,ResNet-50 (CNN),166992,16699,99.29,97.57,94.18,0.95,16.0136,12.8525,0.58,15.7084,0.94,53.54,27.7,83.8
+transistor,Swin-T (Transformer),166992,16699,93.46,97.44,89.64,0.845,13.8894,9.4359,0.571,12.9617,0.818,31.81,21.8,83.2

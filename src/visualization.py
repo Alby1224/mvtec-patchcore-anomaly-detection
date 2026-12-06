@@ -19,7 +19,9 @@ def denormalize_image(img_tensor_or_np: Union[np.ndarray, "torch.Tensor"]) -> np
         img = np.asarray(img_tensor_or_np, dtype=np.float32)
 
     # Squeeze single-image batch dimension (1, C, H, W) -> (C, H, W)
-    if img.ndim == 4 and img.shape[0] == 1:
+    if img.ndim == 4:
+        if img.shape[0] != 1:
+            raise ValueError(f"Expected single-image batch (1, C, H, W), got {img.shape}")
         img = img[0]
 
     # Handle 2D grayscale image (H, W) -> (H, W, 1)
@@ -84,8 +86,8 @@ def plot_anomaly_sample(
     axes[1].set_title("Ground-Truth Mask")
     axes[1].axis("off")
 
-    im = axes[2].imshow(amap_norm, cmap="jet")
-    axes[2].set_title("Predicted Anomaly Heatmap")
+    im = axes[2].imshow(amap_norm, cmap="jet", vmin=0.0, vmax=1.0)
+    axes[2].set_title(f"Anomaly Heatmap\n(Min-Max Scaled [{amap_min:.2f}, {amap_max:.2f}])")
     axes[2].axis("off")
     fig.colorbar(im, ax=axes[2], fraction=0.046, pad=0.04)
 
