@@ -213,25 +213,40 @@ is_live = engine_mode.startswith("🧠") or (source_mode == "Custom Upload (Drag
 if source_mode == "Custom Upload (Drag & Drop)" and engine_mode.startswith("⚡"):
     st.sidebar.info("Custom uploads automatically switch to **Live Neural Inference (CPU)**.")
 
-strategy = st.sidebar.radio(
-    "4. Decision Threshold Strategy",
-    options=[
-        "🏭 Unsupervised Industrial (Train 99.5% Quantile)",
-        "🎯 Oracle Geometric F1 (Test Upper Bound)",
-        "⚖️ Bayesian Factory Risk (CFN=100, pi1=2%)",
-        "🎛️ Manual Custom Slider",
-    ],
-    index=0,
-    help="Unsupervised Industrial: 99.5th quantile on nominal training images. Oracle F1 / Bayesian Risk: benchmark thresholds computed on test distributions.",
-)
-
-active_row = get_model_metrics_row(df_bench, category, model_choice)
-if strategy.startswith("🎛️ Manual"):
-    default_manual = float(active_row.get("Oracle Tau", 14.0)) if active_row else 14.0
-    tau = st.sidebar.slider("Manual Threshold (tau)", min_value=5.0, max_value=30.0, value=default_manual, step=0.1)
-else:
+if is_live:
+    strategy = st.sidebar.radio(
+        "4. Decision Threshold Strategy",
+        options=["🏭 Unsupervised Industrial (5-Fold OOF 99.5%)"],
+        index=0,
+        disabled=True,
+        key="strategy_live",
+        help="Threshold selection & manual tuning are disabled in Live mode to enforce strictly zero-leakage operation.",
+    )
+    active_row = get_model_metrics_row(df_bench, category, model_choice)
     tau = resolve_threshold(active_row, strategy)
-    st.sidebar.number_input("Operating Threshold (tau)", value=float(tau), format="%.4f", disabled=True)
+    st.sidebar.number_input("Live Operating Threshold (tau, Zero-Leakage)", value=float(tau), format="%.4f", disabled=True)
+    st.sidebar.caption("Manual slider & Oracle bounds disabled in Live mode (locked to 5-Fold OOF Unsupervised Quantile).")
+else:
+    strategy = st.sidebar.radio(
+        "4. Decision Threshold Strategy",
+        options=[
+            "🏭 Unsupervised Industrial (5-Fold OOF 99.5%)",
+            "🎯 Oracle Geometric F1 (Test Upper Bound)",
+            "⚖️ Bayesian Factory Risk (CFN=100, pi1=2%)",
+            "🎛️ Manual Custom Slider",
+        ],
+        index=0,
+        key="strategy_bench",
+        help="Unsupervised Industrial: 5-Fold Out-of-Fold 99.5th quantile on nominal training images. Oracle F1 / Bayesian Risk: benchmark thresholds computed on test distributions.",
+    )
+
+    active_row = get_model_metrics_row(df_bench, category, model_choice)
+    if strategy.startswith("🎛️ Manual"):
+        default_manual = float(active_row.get("Oracle Tau", 14.0)) if active_row else 14.0
+        tau = st.sidebar.slider("Manual Threshold (tau)", min_value=5.0, max_value=30.0, value=default_manual, step=0.1)
+    else:
+        tau = resolve_threshold(active_row, strategy)
+        st.sidebar.number_input("Operating Threshold (tau)", value=float(tau), format="%.4f", disabled=True)
 
 st.sidebar.markdown("---")
 st.sidebar.subheader("🎨 Heatmap Rendering")
